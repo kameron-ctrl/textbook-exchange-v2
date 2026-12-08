@@ -63,7 +63,14 @@ const checks = [
 let failures = 0;
 for (const [label, method, path, body, expected, extraCheck] of checks) {
   const { status, data } = await call(method, path, body);
-  const passed = status === expected && (!extraCheck || extraCheck(data));
+  let passed = status === expected;
+  if (passed && extraCheck) {
+    try {
+      passed = extraCheck(data);
+    } catch {
+      passed = false; // the data wasn't shaped the way the check expected
+    }
+  }
   if (!passed) failures += 1;
   const note = status >= 400 ? `  "${data.error}"` : '';
   console.log(`${passed ? 'PASS' : 'FAIL'}  ${String(status).padEnd(3)} ${method.padEnd(5)} ${path.padEnd(22)} ${label}${note}`);

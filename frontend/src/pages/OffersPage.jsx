@@ -5,6 +5,21 @@ import { findById, formatDate, formatPrice } from '../utils/format.js';
 
 function OffersPage({ users, courses, listings, offers, currentUserId, onAccept, onDecline }) {
   const [tab, setTab] = useState('received');
+  const [busyOfferId, setBusyOfferId] = useState(null);
+  const [actionError, setActionError] = useState('');
+
+  // Calls onAccept or onDecline, disables that row's buttons while waiting, and shows any API error.
+  async function handleAction(action, offerId) {
+    setBusyOfferId(offerId);
+    setActionError('');
+    try {
+      await action(offerId);
+    } catch (err) {
+      setActionError(err.message);
+    } finally {
+      setBusyOfferId(null);
+    }
+  }
 
   // Received = offers on books I'm selling. Sent = offers I made.
   const received = offers.filter((o) => findById(listings, o.listing_id).seller_id === currentUserId);
@@ -26,6 +41,8 @@ function OffersPage({ users, courses, listings, offers, currentUserId, onAccept,
           Sent {countPending(sent) > 0 && <span className="count">{countPending(sent)}</span>}
         </button>
       </div>
+
+      {actionError && <p className="form-error" role="alert">{actionError}</p>}
 
       {rows.length === 0 ? (
         <div className="empty">
@@ -63,7 +80,7 @@ function OffersPage({ users, courses, listings, offers, currentUserId, onAccept,
                     <td>{otherPerson.name}</td>
                     <td className="num">{formatPrice(listing.price)}</td>
                     <td className="num"><strong>{formatPrice(offer.amount)}</strong></td>
-                    <td>{formatDate(offer.created_at)}</td>
+                    <td className="nowrap">{formatDate(offer.created_at)}</td>
                     <td><StatusBadge status={offer.status} /></td>
                     {tab === 'received' && (
                       <td className="actions">
@@ -73,7 +90,8 @@ function OffersPage({ users, courses, listings, offers, currentUserId, onAccept,
                               type="button"
                               className="btn btn-primary btn-sm"
                               aria-label={`Accept ${formatPrice(offer.amount)} offer from ${otherPerson.name}`}
-                              onClick={() => onAccept(offer.id)}
+                              disabled={busyOfferId === offer.id}
+                              onClick={() => handleAction(onAccept, offer.id)}
                             >
                               Accept
                             </button>
@@ -81,7 +99,8 @@ function OffersPage({ users, courses, listings, offers, currentUserId, onAccept,
                               type="button"
                               className="btn btn-secondary btn-sm"
                               aria-label={`Decline ${formatPrice(offer.amount)} offer from ${otherPerson.name}`}
-                              onClick={() => onDecline(offer.id)}
+                              disabled={busyOfferId === offer.id}
+                              onClick={() => handleAction(onDecline, offer.id)}
                             >
                               Decline
                             </button>

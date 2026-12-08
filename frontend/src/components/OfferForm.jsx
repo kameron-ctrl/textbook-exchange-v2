@@ -5,21 +5,32 @@ function OfferForm({ askingPrice, onSubmit }) {
   const [form, setForm] = useState({ amount: String(askingPrice), message: '' });
   const [errors, setErrors] = useState({});
   const [sent, setSent] = useState(false);
+  const [serverError, setServerError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
   function handleChange(e) {
     setForm({ ...form, [e.target.name]: e.target.value });
     setSent(false);
   }
 
-  function handleSubmit(e) {
+  async function handleSubmit(e) {
     e.preventDefault(); // stop the browser from reloading the page
     const foundErrors = validateOffer(form);
     setErrors(foundErrors);
+    setServerError('');
+    setSent(false);
     if (Object.keys(foundErrors).length > 0) return;
 
-    onSubmit(Number(form.amount), form.message.trim());
-    setForm({ ...form, message: '' });
-    setSent(true);
+    setSubmitting(true);
+    try {
+      await onSubmit(Number(form.amount), form.message.trim());
+      setForm({ ...form, message: '' });
+      setSent(true);
+    } catch (err) {
+      setServerError(err.message);
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   return (
@@ -58,7 +69,10 @@ function OfferForm({ askingPrice, onSubmit }) {
       </div>
 
       {sent && <p className="success" role="status">Offer sent! Check My Offers for the seller&apos;s answer.</p>}
-      <button type="submit" className="btn btn-primary">Send offer</button>
+      {serverError && <p className="form-error" role="alert">{serverError}</p>}
+      <button type="submit" className="btn btn-primary" disabled={submitting}>
+        {submitting ? 'Sending…' : 'Send offer'}
+      </button>
     </form>
   );
 }
