@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { CONDITIONS } from '../data/sampleData.js';
+import { CONDITIONS } from '../utils/conditions.js';
 import { validateListing } from '../utils/validation.js';
 
 const EMPTY_FORM = { courseId: '', title: '', author: '', condition: '', price: '' };
@@ -8,6 +8,8 @@ const EMPTY_FORM = { courseId: '', title: '', author: '', condition: '', price: 
 function SellPage({ courses, onAddListing }) {
   const [form, setForm] = useState(EMPTY_FORM);
   const [errors, setErrors] = useState({});
+  const [serverError, setServerError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const navigate = useNavigate();
 
   // One change handler for every input: it uses the input's name attribute.
@@ -15,20 +17,28 @@ function SellPage({ courses, onAddListing }) {
     setForm({ ...form, [e.target.name]: e.target.value });
   }
 
-  function handleSubmit(e) {
+  async function handleSubmit(e) {
     e.preventDefault();
     const foundErrors = validateListing(form);
     setErrors(foundErrors);
+    setServerError('');
     if (Object.keys(foundErrors).length > 0) return;
 
-    const newId = onAddListing({
-      course_id: Number(form.courseId),
-      title: form.title.trim(),
-      author: form.author.trim(),
-      book_condition: form.condition,
-      price: Number(form.price),
-    });
-    navigate(`/books/${newId}`);
+    setSubmitting(true);
+    try {
+      const newId = await onAddListing({
+        course_id: Number(form.courseId),
+        title: form.title.trim(),
+        author: form.author.trim(),
+        book_condition: form.condition,
+        price: Number(form.price),
+      });
+      navigate(`/books/${newId}`);
+    } catch (err) {
+      // The API said no (or couldn't be reached): show its message and keep the form filled in.
+      setServerError(err.message);
+      setSubmitting(false);
+    }
   }
 
   // Props that connect an input to its error message for screen readers.
@@ -98,11 +108,15 @@ function SellPage({ courses, onAddListing }) {
           {errorText('condition')}
         </fieldset>
 
+        {serverError && <p className="form-error span-2" role="alert">{serverError}</p>}
+
         <div className="form-actions span-2">
           <button type="button" className="btn btn-secondary" onClick={() => { setForm(EMPTY_FORM); setErrors({}); }}>
             Clear
           </button>
-          <button type="submit" className="btn btn-primary">Post listing</button>
+          <button type="submit" className="btn btn-primary" disabled={submitting}>
+            {submitting ? 'Posting…' : 'Post listing'}
+          </button>
         </div>
       </form>
     </section>

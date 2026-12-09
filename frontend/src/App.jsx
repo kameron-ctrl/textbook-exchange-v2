@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Routes, Route } from 'react-router-dom';
-import * as sample from './data/sampleData.js';
+import * as api from './api.js';
 import NavBar from './components/NavBar.jsx';
 import BrowsePage from './pages/BrowsePage.jsx';
 import BookDetailsPage from './pages/BookDetailsPage.jsx';
@@ -8,77 +8,95 @@ import SellPage from './pages/SellPage.jsx';
 import OffersPage from './pages/OffersPage.jsx';
 import NotFoundPage from './pages/NotFoundPage.jsx';
 
-// App holds all the data in state and passes it to the pages as props.
-// Pages never change the data directly; they call the functions below.
+// App loads all the data from the API, keeps it in state, and passes it to the pages as props.
+// Pages never change the data directly; they call the functions below, which call the API.
 function App() {
-  const [listings, setListings] = useState(sample.listings);
-  const [offers, setOffers] = useState(sample.offers);
+  const [users, setUsers] = useState([]);
+  const [courses, setCourses] = useState([]);
+  const [listings, setListings] = useState([]);
+  const [offers, setOffers] = useState([]);
   const [currentUserId, setCurrentUserId] = useState(1);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
 
-  function getNextId(items) {
-    return Math.max(0, ...items.map((item) => item.id)) + 1;
+  // Runs once when the app starts: fetch everything at the same time.
+  useEffect(() => {
+    Promise.all([api.getUsers(), api.getCourses(), api.getListings(), api.getOffers()])
+      .then(([usersData, coursesData, listingsData, offersData]) => {
+        setUsers(usersData);
+        setCourses(coursesData);
+        setListings(listingsData);
+        setOffers(offersData);
+      })
+      .catch((err) => setLoadError(err.message))
+      .finally(() => setLoading(false));
+  }, []);
+
+  // After any change, fetch listings and offers again so the screen matches MySQL.
+  async function refreshData() {
+    const [listingsData, offersData] = await Promise.all([api.getListings(), api.getOffers()]);
+    setListings(listingsData);
+    setOffers(offersData);
+  }
+
+  // Runs one API change, then refreshes, even when the change fails (e.g. "This book has
+  // already been sold"), so the page never shows out-of-date data. Errors still reach the page.
+  async function changeThenRefresh(change) {
+    try {
+      return await change();
+    } finally {
+      await refreshData();
+    }
   }
 
   // Returns the new listing's id so the Sell page can open it.
-  function addListing(newListing) {
-    const id = getNextId(listings);
-    const listing = {
-      ...newListing,
-      id,
-      seller_id: currentUserId,
-      status: 'available',
-      created_at: new Date().toISOString().slice(0, 10),
-    };
-    setListings([listing, ...listings]);
-    return id;
+  async function addListing(newListing) {
+    const created = await changeThenRefresh(() => api.createListing({
+      sellerId: currentUserId,
+      courseId: newListing.course_id,
+      title: newListing.title,
+      author: newListing.author,
+      condition: newListing.book_condition,
+      price: newListing.price,
+    }));
+    return created.id;
   }
 
-  function addOffer(listingId, amount, message) {
-    const offer = {
-      id: getNextId(offers),
-      listing_id: listingId,
-      buyer_id: currentUserId,
-      amount,
-      message,
-      status: 'pending',
-      created_at: new Date().toISOString().slice(0, 10),
-    };
-    setOffers([offer, ...offers]);
+  async function addOffer(listingId, amount, message) {
+    await changeThenRefresh(() => api.createOffer({ listingId, buyerId: currentUserId, amount, message }));
   }
 
-  // Accepting one offer: that offer -> accepted, other pending offers on the
-  // same book -> declined, and the book -> sold.
-  function acceptOffer(offerId) {
-    const accepted = offers.find((o) => o.id === offerId);
-    if (!accepted || accepted.status !== 'pending') return;
-
-    setOffers(
-      offers.map((o) => {
-        if (o.id === offerId) return { ...o, status: 'accepted' };
-        if (o.listing_id === accepted.listing_id && o.status === 'pending') {
-          return { ...o, status: 'declined' };
-        }
-        return o;
-      }),
-    );
-    setListings(
-      listings.map((l) => (l.id === accepted.listing_id ? { ...l, status: 'sold' } : l)),
-    );
+  // The backend does the real work in one transaction: accept this offer,
+  // decline the other pending offers on the book, and mark the book sold.
+  async function acceptOffer(offerId) {
+    await changeThenRefresh(() => api.acceptOffer(offerId));
   }
 
-  function declineOffer(offerId) {
-    setOffers(
-      offers.map((o) => (o.id === offerId && o.status === 'pending' ? { ...o, status: 'declined' } : o)),
+  async function declineOffer(offerId) {
+    await changeThenRefresh(() => api.declineOffer(offerId));
+  }
+
+  if (loading) {
+    return <p className="status-message" role="status">Loading books…</p>;
+  }
+
+  if (loadError) {
+    return (
+      <div className="status-message status-error" role="alert">
+        <h1>Couldn&apos;t load Textbook Exchange</h1>
+        <p>{loadError}</p>
+        <button type="button" className="btn btn-primary" onClick={() => window.location.reload()}>Try again</button>
+      </div>
     );
   }
 
   // Data every page needs.
-  const shared = { users: sample.users, courses: sample.courses, listings, offers, currentUserId };
+  const shared = { users, courses, listings, offers, currentUserId };
 
   return (
     <>
       <NavBar
-        users={sample.users}
+        users={users}
         currentUserId={currentUserId}
         onChangeUser={setCurrentUserId}
         listings={listings}
@@ -88,7 +106,7 @@ function App() {
         <Routes>
           <Route path="/" element={<BrowsePage {...shared} />} />
           <Route path="/books/:id" element={<BookDetailsPage {...shared} onMakeOffer={addOffer} />} />
-          <Route path="/sell" element={<SellPage courses={sample.courses} onAddListing={addListing} />} />
+          <Route path="/sell" element={<SellPage courses={courses} onAddListing={addListing} />} />
           <Route
             path="/offers"
             element={<OffersPage {...shared} onAccept={acceptOffer} onDecline={declineOffer} />}
@@ -96,7 +114,7 @@ function App() {
           <Route path="*" element={<NotFoundPage />} />
         </Routes>
       </main>
-      <footer className="footer">Textbook Exchange · sample data (backend comes in Milestone 3)</footer>
+      <footer className="footer">Textbook Exchange · React + Express + MySQL</footer>
     </>
   );
 }
